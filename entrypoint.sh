@@ -24,7 +24,7 @@ validate() {
 	[ -n "${SSH_USER}" ] || fail "SSH_USER is missing. Pressable and custom: the SSH username. WP Engine: the environment name."
 	REMOTE_PATH="${REMOTE_PATH:-""}"
 	SRC_PATH="${SRC_PATH:-"."}"
-	FLAGS="${FLAGS:-"-azvrhi --inplace --exclude='.*'"}"
+	FLAGS="${FLAGS:-""}"
 	CACHE_CLEAR="${CACHE_CLEAR:-"false"}"
 	SCRIPT="${SCRIPT:-""}"
 	SSH_PORT="${SSH_PORT:-"22"}"
@@ -121,6 +121,10 @@ init() {
 	SERVER_PATH="${SERVER_BASE_PATH}/${REMOTE_PATH}"
 	SERVER_DEST="${SSH_REMOTE}:${SERVER_PATH}"
 
+	# .deployignore in SRC_PATH is read on every deploy, after FLAGS so FLAGS can override a line
+	DEPLOYIGNORE=""
+	[ ! -f "${SRC_PATH}/.deployignore" ] || DEPLOYIGNORE="${SRC_PATH%/}/.deployignore"
+
 	parse_flags "$FLAGS"
 	reject_filter_resets
 	safety_rules
@@ -138,7 +142,8 @@ print_info() {
 	echo "* SSH host: ${SSH_HOST}:${SSH_PORT}"
 	echo "* Source path: ${SRC_PATH}"
 	echo "* Destination path: ${SERVER_DEST}"
-	echo "* Flags: ${FLAGS_ARRAY[*]}"
+	echo "* Flags: ${DEFAULT_FLAGS[*]}${FLAGS_ARRAY[*]:+ ${FLAGS_ARRAY[*]}}"
+	echo "* Skip list: ${DEPLOYIGNORE:-(no .deployignore in SRC_PATH)}, then hidden files (.*)"
 	echo "* Never uploaded: ${NEVER_UPLOAD[*]}"
 	echo "* Never deleted on the server: ${PROTECTED_HERE[*]:-(nothing under this REMOTE_PATH)}"
 	echo "* PHP linting: ${PHP_LINT}$(is_true "${PHP_LINT}" && echo " (PHP ${PHP_VERSION})")"
@@ -151,8 +156,14 @@ print_info() {
 	echo "-----------------------"
 }
 
+# rsync flags on every deploy; FLAGS adds to them and can turn them off with --no-<flag>
+DEFAULT_FLAGS=(-azvrhi --inplace)
+# Hidden files are skipped by default. This rule goes last, so FLAGS and
+# .deployignore can still include a hidden file, e.g. "+ .htaccess"
+DEFAULT_LAST_RULE="--exclude=.*"
 # Files that are never uploaded, whatever FLAGS and .deployignore say
-NEVER_UPLOAD=(.git/ .github/ .gitignore .gitattributes .deployignore .env ".env.*" .DS_Store)
+# .git without a slash: in worktrees and submodules it is a file
+NEVER_UPLOAD=(.git .github .gitignore .gitattributes .deployignore .env ".env.*" .DS_Store)
 # Server files that are never deleted, relative to the WordPress root
 PROTECTED=(
 	wp-config.php .htaccess .user.ini
@@ -213,18 +224,32 @@ reject_filter_resets() {
 		dir-merge* | :*) fail "FLAGS can't use per-folder filter files (${value}): they ${msg}." ;;
 		merge[,[:space:]]* | .[,[:space:]]*) file="${value#*[[:space:]]}" ;;
 		esac
-		if [ -n "${file}" ] && [ -f "${file}" ] &&
-			grep -Eq '^[[:space:]]*(!|clear|(merge|dir-merge|\.|:)([,[:space:]].*)?)[[:space:]]*$' "${file}"; then
-			fail "${file} has a '!', 'clear' or merge line, which ${msg}. Remove that line."
-		fi
+		[ -z "${file}" ] || reject_file_resets "${file}"
 	done
+	[ -z "${DEPLOYIGNORE}" ] || reject_file_resets "${DEPLOYIGNORE}"
+}
+
+# Fail when a filter file has a "!", "clear" or merge line
+reject_file_resets() {
+	if [ -f "$1" ] &&
+		grep -Eq '^[[:space:]]*(!|clear|(merge|dir-merge|\.|:)([,[:space:]].*)?)[[:space:]]*$' "$1"; then
+		fail "$1 has a '!', 'clear' or merge line, which would remove the built-in safety rules. Remove that line."
+	fi
 }
 
 # Parse flags into an array
 parse_flags() {
 	local flags="$1"
 	FLAGS_ARRAY=()
-	while IFS= read -r -d '' flag; do FLAGS_ARRAY+=("$flag"); done < <(echo "$flags" | xargs printf '%s\0')
+	[[ "${flags}" =~ [^[:space:]] ]] || return 0
+	# xargs splits like a shell, quotes included; an unmatched quote must stop
+	# the deploy instead of dropping every flag, --dry-run among them
+	local parsed
+	parsed="$(mktemp)"
+	printf '%s\n' "${flags}" | xargs printf '%s\0' >"${parsed}" 2>/dev/null ||
+		fail "FLAGS can't be read, check its quotes: ${flags}"
+	while IFS= read -r -d '' flag; do FLAGS_ARRAY+=("$flag"); done <"${parsed}"
+	rm -f "${parsed}"
 }
 
 # Set up SSH keys, host keys and connection options in a private temp dir
@@ -321,8 +346,12 @@ check_lint() {
 sync_files() {
 	local rsync_log rsync_args
 	rsync_log="$(mktemp)"
+	# rsync applies the first filter rule that matches: safety rules, FLAGS,
+	# .deployignore, then the hidden files rule
+	rsync_args=("${SAFETY_RULES[@]}" "${DEFAULT_FLAGS[@]}" "${FLAGS_ARRAY[@]}")
+	[ -z "${DEPLOYIGNORE}" ] || rsync_args+=("--exclude-from=${DEPLOYIGNORE}")
 	# shellcheck disable=SC2054 # --chmod takes a comma-separated value
-	rsync_args=("${SAFETY_RULES[@]}" "${FLAGS_ARRAY[@]}" --chmod=D775,F664 --stats)
+	rsync_args+=("${DEFAULT_LAST_RULE}" --chmod=D775,F664 --stats)
 	if is_true "${DRY_RUN}"; then
 		rsync_args+=(--dry-run)
 	fi

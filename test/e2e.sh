@@ -195,7 +195,7 @@ check "uploads the site" 'srv "test -f ~/root/index.php && test -f ~/root/wp-con
 check "never uploads .git, .github or .env files" '! srv "ls -A ~/root/.git ~/root/.github ~/root/.env ~/root/wp-content/themes/t/.env.local" >/dev/null 2>&1'
 check "--delete still removes files that are not in the repository" '! srv "test -e ~/root/stale.php || test -e ~/root/wp-content/plugins/old"'
 check "keeps wp-config.php, uploads, mu-plugins and object-cache.php" 'srv "test -f ~/root/wp-config.php && test -f ~/root/wp-content/uploads/photo.jpg && test -f ~/root/wp-content/mu-plugins/host.php && test -f ~/root/wp-content/object-cache.php"'
-check "lists the rules in the log" 'grep -q "Never uploaded: .git/" "$WORK/out.log" && grep -q "Never deleted on the server: wp-config.php" "$WORK/out.log"'
+check "lists the rules in the log" 'grep -q "Never uploaded: .git .github" "$WORK/out.log" && grep -q "Never deleted on the server: wp-config.php" "$WORK/out.log"'
 show_log_on_failure "$f"
 
 echo "Safety rules: REMOTE_PATH wp-content with --delete-excluded"
@@ -239,6 +239,47 @@ check "an exclude file with ! fails" '[ "$STATUS" -ne 0 ] && grep -q "reset.igno
 printf '%s\n' '.*' 'node_modules' '# a comment' '/vendor/' >"$WORK/ws/.deployignore"
 run_action -e SERVER_TYPE=custom -e SSH_HOST=custom.test -e SSH_PORT=2222 -e "BASE_PATH=~/root" -e SRC_PATH=site -e "FLAGS=-azvri --exclude=.git* --exclude-from=.deployignore" -e DRY_RUN=TRUE
 check "normal exclude rules still work" '[ "$STATUS" -eq 0 ]'
+show_log_on_failure "$f"
+
+echo ".deployignore in SRC_PATH, without FLAGS"
+f=$FAILED
+mkdir -p "$WORK/ws/ignored/node_modules/pkg" "$WORK/ws/ignored/src"
+echo '<?php // plugin' >"$WORK/ws/ignored/plugin.php"
+echo 'x' >"$WORK/ws/ignored/node_modules/pkg/index.js"
+echo 'x' >"$WORK/ws/ignored/src/main.scss"
+echo '{}' >"$WORK/ws/ignored/.eslintrc"
+printf '%s\n' '# build sources' 'node_modules' '/src/' >"$WORK/ws/ignored/.deployignore"
+srv 'mkdir -p ~/ign'
+run_action -e SERVER_TYPE=custom -e SSH_HOST=custom.test -e SSH_PORT=2222 -e "BASE_PATH=~/ign" -e SRC_PATH=ignored
+check "exits 0" '[ "$STATUS" -eq 0 ]'
+check "uploads the rest" 'srv "test -f ~/ign/plugin.php"'
+check "skips what .deployignore lists" '! srv "test -e ~/ign/node_modules" && ! srv "test -e ~/ign/src"'
+check "default FLAGS still skip dotfiles, .deployignore too" '! srv "test -e ~/ign/.eslintrc" && ! srv "test -e ~/ign/.deployignore"'
+check "names the file in the log" 'grep -q "Skip list: ignored/.deployignore" "$WORK/out.log"'
+check "uses the default flags" 'grep -q "Flags: -azvrhi --inplace" "$WORK/out.log"'
+srv 'touch ~/ign/stale.php'
+run_action -e SERVER_TYPE=custom -e SSH_HOST=custom.test -e SSH_PORT=2222 -e "BASE_PATH=~/ign" -e SRC_PATH=ignored -e FLAGS=--delete
+check "FLAGS adds to the default: --delete alone works" '[ "$STATUS" -eq 0 ] && ! srv "test -e ~/ign/stale.php" && srv "test -f ~/ign/plugin.php" && ! srv "test -e ~/ign/.eslintrc"'
+echo 'gitdir: /elsewhere' >"$WORK/ws/ignored/.git"
+run_action -e SERVER_TYPE=custom -e SSH_HOST=custom.test -e SSH_PORT=2222 -e "BASE_PATH=~/ign" -e SRC_PATH=ignored \
+	-e "FLAGS=--include=/src/ --include='.*'"
+check "FLAGS can include a line of .deployignore" '[ "$STATUS" -eq 0 ] && srv "test -f ~/ign/src/main.scss" && ! srv "test -e ~/ign/node_modules"'
+check "FLAGS can include hidden files" 'srv "test -f ~/ign/.eslintrc"'
+check "but not .deployignore or a .git file" '! srv "test -e ~/ign/.deployignore" && ! srv "test -e ~/ign/.git"'
+rm "$WORK/ws/ignored/.git"
+run_action -e SERVER_TYPE=custom -e SSH_HOST=custom.test -e "BASE_PATH=~/ign" -e SRC_PATH=ignored -e "FLAGS=--dry-run --exclude='broken"
+check "FLAGS with an unmatched quote fails" '[ "$STATUS" -ne 0 ] && grep -q "FLAGS can.t be read" "$WORK/out.log" && ! grep -q "Setting up SSH" "$WORK/out.log"'
+run_action -e SERVER_TYPE=custom -e SSH_HOST=custom.test -e SSH_PORT=2222 -e "BASE_PATH=~/ign" -e SRC_PATH=ignored -e "FLAGS=-n"
+check "FLAGS -n alone is kept" '[ "$STATUS" -eq 0 ] && grep -q "Flags: -azvrhi --inplace -n" "$WORK/out.log"'
+run_action -e SERVER_TYPE=custom -e SSH_HOST=custom.test -e SSH_PORT=2222 -e "BASE_PATH=~/ign" -e SRC_PATH=ignored \
+	-e "FLAGS=-azvri --exclude-from=ignored/.deployignore" -e DRY_RUN=TRUE
+check "also named in FLAGS still works" '[ "$STATUS" -eq 0 ]'
+printf '%s\n' 'node_modules' 'clear' >"$WORK/ws/ignored/.deployignore"
+run_action -e SERVER_TYPE=custom -e SSH_HOST=custom.test -e "BASE_PATH=~/ign" -e SRC_PATH=ignored
+check "a clear line fails" '[ "$STATUS" -ne 0 ] && grep -q "ignored/.deployignore has a" "$WORK/out.log"'
+rm "$WORK/ws/ignored/.deployignore"
+run_action -e SERVER_TYPE=custom -e SSH_HOST=custom.test -e SSH_PORT=2222 -e "BASE_PATH=~/ign" -e SRC_PATH=ignored -e DRY_RUN=TRUE
+check "without the file, says so" '[ "$STATUS" -eq 0 ] && grep -q "no .deployignore in SRC_PATH" "$WORK/out.log"'
 show_log_on_failure "$f"
 
 echo "PHP_LINT"

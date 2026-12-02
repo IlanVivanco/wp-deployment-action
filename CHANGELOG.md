@@ -1,5 +1,20 @@
 # Changelog
 
+## v2.0.1
+
+No one used v2.0.0 yet, so these changes ship as a patch, although some change what gets uploaded. Run once with `DRY_RUN: TRUE` if you already set `FLAGS`.
+
+### Changed
+
+- `FLAGS` adds to the defaults, `-azvrhi --inplace`, instead of replacing them. `FLAGS: --delete` is enough. Turn a default off with its `--no-` form, e.g. `--no-inplace`.
+- Hidden files (`.*`) are always skipped. In v2.0.0 that was part of the default `FLAGS`. Bring them back with `--include='.*'` in `FLAGS` or a `+` line in `.deployignore`.
+- `.deployignore` at the top of `SRC_PATH` is read on every deploy, without `--exclude-from` in `FLAGS`. A `!`, `clear` or merge line in it stops the deploy. Rules in `FLAGS` apply before it, so they can override one of its lines in a single step.
+
+### Fixed
+
+- `FLAGS` with a quote that isn't closed stops the deploy. Before, every flag was dropped and the deploy went on, even with `--dry-run`.
+- A `.git` or `.github` file, as in worktrees and submodules, is never uploaded either. Before, only the folders were skipped.
+
 ## v2.0.0
 
 ### Breaking changes

@@ -47,8 +47,8 @@ inputs:
     default: ""
     required: false
   FLAGS:
-    description: "rsync flags. Setting them replaces the default. Add --delete to remove server files that are not in SRC_PATH. Whatever the flags, .git, .github and .env files are never uploaded, and wp-config.php, uploads, cache and mu-plugins are never deleted."
-    default: "-azvrhi --inplace --exclude='.*'"
+    description: "More rsync flags, added to the defaults (-azvrhi --inplace), e.g. '--delete' to remove server files that are not in SRC_PATH. Hidden files and the patterns in SRC_PATH/.deployignore are skipped without flags. Whatever the flags, .git, .github and .env files are never uploaded, and wp-config.php, uploads, cache and mu-plugins are never deleted."
+    default: ""
     required: false
   PROTECT:
     description: "More server paths that are never deleted, one per line, relative to the WordPress root. A trailing / protects a folder and everything in it, e.g. 'wp-content/languages/'. Adds to the built-in list (wp-config.php, uploads, cache, mu-plugins...)."
