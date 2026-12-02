@@ -181,7 +181,7 @@ Add one step per folder. Each step is a separate upload, so each can have its ow
           SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
           SRC_PATH: theme
           REMOTE_PATH: wp-content/themes/my-theme
-          FLAGS: -azvrhi --inplace --delete --exclude='.*'
+          FLAGS: --delete
 
       - name: Deploy mu-plugins
         uses: IlanVivanco/wp-deployment-action@v2
@@ -204,15 +204,14 @@ The second step has no `--delete`, because `wp-content/mu-plugins` often also ho
 By default the action only adds and updates files. To also remove files from the server that are no longer in `SRC_PATH`, add `--delete` to `FLAGS`. Read [Before you go live](#before-you-go-live) first.
 
 ```yml
-          FLAGS: -azvrhi --inplace --delete --exclude='.*'
+          FLAGS: --delete
 ```
 
 ### Skip files with `.deployignore`
 
-List what should not be uploaded (build sources, `node_modules`, config files) in a `.deployignore` file, one pattern per line. Blank lines and lines starting with `#` are ignored. Patterns are relative to `SRC_PATH`.
+List what should not be uploaded (build sources, `node_modules`, config files) in a `.deployignore` file at the top of `SRC_PATH`, one pattern per line. The action reads it on every deploy, no `FLAGS` needed. Blank lines and lines starting with `#` are ignored, and patterns are relative to `SRC_PATH`.
 
 ```bash
-.*
 composer*
 node_modules
 package*
@@ -221,14 +220,27 @@ src
 vendor
 ```
 
-Then pass it in `FLAGS`. The path to the file is relative to the **repository root**, not to `SRC_PATH`:
+Hidden files (`.*`) are always skipped, so you don't need that line. To upload one, add a `+` line, e.g. `+ .htaccess`. Without a `.deployignore`, nothing else is skipped.
+
+The deploy log shows the file it used, under "Skip list". The file itself is never uploaded.
+
+### Change the rules for one step
+
+`FLAGS` adds rsync flags to the defaults, for the cases `.deployignore` doesn't cover. Its rules apply before `.deployignore` and the hidden files rule, so they can bring back what those skip:
+
+To upload `src/` in one step, although `.deployignore` skips it:
 
 ```yml
-          SRC_PATH: theme
-          FLAGS: -azvrhi --inplace --exclude-from=theme/.deployignore
+          FLAGS: --include=/src/
 ```
 
-Keep the `.*` line. Your `FLAGS` replace the default ones, including the default `--exclude='.*'`. The [safety rules](#built-in-safety-rules) always skip `.git`, `.github` and `.env` files, but without that line other hidden files, like `.eslintrc` or `.vscode/`, get uploaded.
+To upload every hidden file, like `.well-known/`:
+
+```yml
+          FLAGS: --include='.*'
+```
+
+Neither can bring back the files in the [safety rules](#built-in-safety-rules).
 
 ### Clear the cache
 
@@ -281,7 +293,7 @@ Give the step an `id` and read its [outputs](#outputs):
 
 - **Always try a dry run first.** `DRY_RUN: TRUE` shows exactly what would be uploaded and deleted, without touching the server.
 - **Be careful with `--delete`.** It removes everything in the destination folder that is not in `SRC_PATH`. If `REMOTE_PATH` is empty, the destination is the WordPress root, so a theme repository deployed with `--delete` would wipe WordPress core and every plugin. The [safety rules](#built-in-safety-rules) keep `wp-config.php` and uploads, but not the rest. Only use `--delete` when `REMOTE_PATH` points to a folder your repository fully owns, like your theme. The action shows a warning when it sees `--delete` with an empty `REMOTE_PATH`.
-- **`FLAGS` replaces the default flags, it doesn't add to them.** Start from the default, `-azvrhi --inplace --exclude='.*'`, and add what you need.
+- **`--delete-excluded` also deletes what you skip.** Files on the server that match `.deployignore` or the hidden files rule, like an old `node_modules`, are kept with `--delete` and deleted with `--delete-excluded`. The [safety rules](#built-in-safety-rules) still keep `wp-config.php`, `.htaccess` and uploads.
 - **Deploy to production only from the branch you release from**, like `main`. Don't deploy to production from `feature/**` branches.
 - **Only put values you control in `FLAGS`, `SCRIPT` and `CACHE_COMMAND`.** They run as written on the server, so never build them from branch names, pull request titles or other text someone else can change.
 - **Pin the server's host key** with `SSH_KNOWN_HOSTS`. See [Host keys](#host-keys).
@@ -290,7 +302,7 @@ Give the step an `id` and read its [outputs](#outputs):
 
 These apply on every deploy and can't be turned off with `FLAGS` or `.deployignore`.
 
-**Never uploaded:** `.git/`, `.github/`, `.gitignore`, `.gitattributes`, `.deployignore`, `.env`, `.env.*` and `.DS_Store`, in any folder. They hold your repository history, CI settings and secrets, and a public site would serve them.
+**Never uploaded:** `.git` and `.github` (folders or files), `.gitignore`, `.gitattributes`, `.deployignore`, `.env`, `.env.*` and `.DS_Store`, in any folder. They hold your repository history, CI settings and secrets, and a public site would serve them.
 
 **Never deleted on the server**, even with `--delete` or `--delete-excluded`. Paths are from the WordPress root:
 
@@ -312,7 +324,7 @@ To protect more paths, list them in `PROTECT`, one per line, relative to the Wor
 
 `PROTECT` adds to the built-in list; the built-in paths can't be removed. Each line is an rsync pattern, so `*` and `?` work as wildcards (`wp-content/*.log`), and spaces inside a path are kept.
 
-For the same reason, `FLAGS` and the filter files it reads, like `.deployignore`, can't use a `!` or `clear` line, which resets every rule before it, nor per-folder filter files (`-F`, `dir-merge`). The action stops with an error if they do.
+For the same reason, `FLAGS`, `.deployignore` and the filter files `FLAGS` reads can't use a `!` or `clear` line, which resets every rule before it, nor per-folder filter files (`-F`, `dir-merge`). The action stops with an error if they do.
 
 The deploy log lists both, under "Never uploaded" and "Never deleted on the server".
 
@@ -338,7 +350,7 @@ The deploy log lists both, under "Never uploaded" and "Never deleted on the serv
 | ------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------ |
 | `SRC_PATH`    | No       | Folder in the repository to upload. Default `.`, the whole repository.                                                               |
 | `REMOTE_PATH` | No       | Folder on the server, relative to the WordPress root, e.g. `wp-content/themes/my-theme`. Default: the WordPress root.                |
-| `FLAGS`       | No       | rsync flags. Default `-azvrhi --inplace --exclude='.*'`. Setting it replaces the default. See [rsync flags](#rsync-flags).            |
+| `FLAGS`       | No       | More rsync flags, added to the defaults, e.g. `--delete`. See [rsync flags](#rsync-flags).                                           |
 | `PROTECT`     | No       | More server paths that are never deleted, one per line, relative to the WordPress root. See [Built-in safety rules](#built-in-safety-rules). |
 | `DRY_RUN`     | No       | `TRUE` to only show what would change. rsync runs with `--dry-run`, and `SCRIPT` and the cache clear are skipped. Default `FALSE`.   |
 
@@ -395,6 +407,7 @@ From then on, the deploy fails with `Host key verification failed` if the server
 | `SERVER_ID was renamed to SSH_USER`                    | The workflow was written for v1. See [Upgrading from v1](#upgrading-from-v1).                                                                          |
 | `PROTECT paths can't contain '..'`                     | `PROTECT` paths are relative to the WordPress root and must stay inside it.                                                                          |
 | `... would remove the built-in safety rules`           | `FLAGS` or `.deployignore` has a `!` or `clear` line, or uses per-folder filter files. Remove it; see [Built-in safety rules](#built-in-safety-rules). |
+| `FLAGS can't be read`                                  | `FLAGS` has a quote that isn't closed. Nothing was uploaded.                                                                                          |
 | `SRC_PATH '...' is not a directory`                    | The folder doesn't exist in the repository, or the workflow is missing `actions/checkout` before this step.                                           |
 
 ## rsync flags
@@ -413,15 +426,26 @@ The most common ones. See the [rsync manual](https://linux.die.net/man/1/rsync) 
 | `--delete`          | Deletes files on the server that are not in `SRC_PATH`. See [Before you go live](#before-you-go-live).     |
 | `--delete-excluded` | Also deletes files on the server that match an exclude pattern.                                            |
 | `--exclude`         | Skips files matching a pattern, e.g. `--exclude='*.log'`.                                                  |
-| `--exclude-from`    | Skips the patterns listed in a file, like `.deployignore`.                                                 |
+| `--exclude-from`    | Skips the patterns listed in a file. `.deployignore` in `SRC_PATH` is read without it.                     |
+| `--include`         | Uploads files that a later rule would skip, e.g. `--include=/src/`.                                        |
 
-The action always adds `--chmod=D775,F664`, so folders end up with `775` permissions and files with `664`, and the [safety rules](#built-in-safety-rules), before your `FLAGS`.
+Every deploy uses `-azvrhi --inplace`, and `FLAGS` adds to them. To turn one off, use its `--no-` form: `--no-inplace`, `--no-compress`, `--no-verbose`, `--no-itemize-changes`, `--no-human-readable`. `-a` has no `--no-` form; turn off its parts instead, e.g. `--no-perms --no-times`.
+
+The action also adds `--chmod=D775,F664`, so folders end up with `775` permissions and files with `664`.
+
+rsync applies the first rule that matches each file, in this order:
+
+1. The [safety rules](#built-in-safety-rules).
+2. The rules in `FLAGS`.
+3. `.deployignore`, if `SRC_PATH` has one.
+4. Skip hidden files (`.*`).
 
 ## Upgrading from v1
 
 1. Change `@v1` to `@v2`.
 2. Rename `SERVER_ID:` to `SSH_USER:`.
-3. Run once with `DRY_RUN: TRUE` and read the log. Files that v1 uploaded and v2 doesn't, like `.git` or `.github` when your `FLAGS` didn't exclude them, show as deleted on the server if you use `--delete-excluded`. That cleanup is expected.
+3. Leave in `FLAGS` only what you added to the v1 default, since `FLAGS` now adds to `-azvrhi --inplace`. `FLAGS: -azvrhi --inplace --delete --exclude='.*'` becomes `FLAGS: --delete`, and if all that's left is `--exclude-from=.deployignore` for a `.deployignore` at the top of `SRC_PATH`, remove `FLAGS`. If your `FLAGS` left out `--inplace` on purpose, add `--no-inplace`; if it uploaded hidden files, add `--include='.*'`.
+4. Run once with `DRY_RUN: TRUE` and read the log. Files that v1 uploaded and v2 doesn't, like `.git`, `.github` or other hidden files, show as deleted on the server if you use `--delete-excluded`. That cleanup is expected.
 
 v1 keeps working and gets security fixes on the `releases/v1` branch.
 
