@@ -246,7 +246,7 @@ f=$FAILED
 run_action -e SERVER_TYPE=pressable -e SRC_PATH=bad -e DRY_RUN=TRUE
 check "is off by default" '[ "$STATUS" -eq 0 ] && grep -q "Skipping PHP linting" "$WORK/out.log"'
 run_action -e SERVER_TYPE=pressable -e SRC_PATH=theme -e PHP_LINT=TRUE
-check "lints with PHP 8.4 by default" '[ "$STATUS" -eq 0 ] && grep -q "Starting PHP linting with 8.4" "$WORK/out.log"'
+check "lints with PHP 8.4 by default, without installing it" '[ "$STATUS" -eq 0 ] && grep -q "Starting PHP linting with 8.4" "$WORK/out.log" && ! grep -q "Installing PHP" "$WORK/out.log"'
 run_action -e SERVER_TYPE=pressable -e SRC_PATH=theme -e PHP_LINT=TRUE -e PHP_VERSION=8.3
 check "PHP_VERSION picks the lint binary" '[ "$STATUS" -eq 0 ] && grep -q "Starting PHP linting with 8.3" "$WORK/out.log"'
 run_action -e SERVER_TYPE=pressable -e SRC_PATH=theme -e PHP_LINT=TRUE -e PHP_VERSION=8.2

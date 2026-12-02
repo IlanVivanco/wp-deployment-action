@@ -1,0 +1,18 @@
+# Opens PRs when the actions in the workflows or the Alpine images get a new version.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    commit-message:
+      prefix: "⬆️ DEPS:"
+
+  - package-ecosystem: docker
+    directories:
+      - /
+      - /test/sshd
+    schedule:
+      interval: monthly
+    commit-message:
+      prefix: "⬆️ DEPS:"

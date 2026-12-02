@@ -69,7 +69,7 @@ jobs:
   deploy:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - uses: IlanVivanco/wp-deployment-action@v2
         with:
@@ -96,7 +96,7 @@ jobs:
   deploy:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - uses: IlanVivanco/wp-deployment-action@v2
         with:
@@ -129,7 +129,7 @@ jobs:
   deploy:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - uses: IlanVivanco/wp-deployment-action@v2
         with:
