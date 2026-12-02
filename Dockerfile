@@ -1,4 +1,4 @@
-FROM alpine:3.23
+FROM alpine:3.24
 
 LABEL "com.github.actions.name"="WordPress Deployment Action"
 LABEL "com.github.actions.description"="Deploy code from GitHub to WordPress on Pressable, WP Engine or any SSH server using an SSH private key and rsync."
