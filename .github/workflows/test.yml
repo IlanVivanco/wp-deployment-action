@@ -10,21 +10,21 @@ jobs:
     name: ShellCheck
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - run: shellcheck entrypoint.sh test/e2e.sh test/compat.sh test/sshd/entrypoint.sh
 
   e2e:
     name: End-to-end
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - run: test/e2e.sh
 
   compat:
     name: Compatibility with v2.0.0
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
       # Until v2.0.0 is released there is nothing to compare with
@@ -39,7 +39,7 @@ jobs:
     name: Action wiring
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Custom without SSH_HOST must fail
         id: missing-host
         continue-on-error: true
