@@ -212,13 +212,15 @@ By default the action only adds and updates files. To also remove files from the
 List what should not be uploaded (build sources, `node_modules`, config files) in a `.deployignore` file at the top of `SRC_PATH`, one pattern per line. The action reads it on every deploy, no `FLAGS` needed. Blank lines and lines starting with `#` are ignored, and patterns are relative to `SRC_PATH`.
 
 ```bash
-composer*
-node_modules
-package*
-phpcs*
-src
-vendor
+/composer.*
+/node_modules
+/package*
+/phpcs*
+/src
+/vendor
 ```
+
+Start each pattern with `/` so it only matches at the top of `SRC_PATH`. Without it, a pattern matches in any folder: `src` also skips `vendor/acme/lib/src`, and `composer*` skips `vendor/composer/`, where Composer keeps the autoloader. If you upload `vendor`, that breaks `vendor/autoload.php` on the server.
 
 Hidden files (`.*`) are always skipped, so you don't need that line. To upload one, add a `+` line, e.g. `+ .htaccess`. Without a `.deployignore`, nothing else is skipped.
 
