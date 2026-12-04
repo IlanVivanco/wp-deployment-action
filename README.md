@@ -10,6 +10,8 @@ On every run the action:
 4. Runs your post-deploy `SCRIPT`, if you set one.
 5. Clears the cache, if `CACHE_CLEAR` is on.
 
+New to deploying WordPress from GitHub? The step-by-step guide covers SSH keys, builds with Node and Composer, branches per environment, caching and common errors: [How to deploy WordPress with GitHub Actions, step by step](https://ilanvivanco.com/en/blog/deploy-wordpress-github-actions-step-by-step) (also [in Spanish](https://ilanvivanco.com/blog/deploy-wordpress-github-actions-paso-a-paso)).
+
 Contents:
 
 - [Quick start](#quick-start)
