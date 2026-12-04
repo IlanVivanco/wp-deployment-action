@@ -10,6 +10,8 @@ On every run the action:
 4. Runs your post-deploy `SCRIPT`, if you set one.
 5. Clears the cache, if `CACHE_CLEAR` is on.
 
+New to deploying WordPress from GitHub? The step-by-step guide covers SSH keys, builds with Node and Composer, branches per environment, caching and common errors: [How to deploy WordPress with GitHub Actions, step by step](https://ilanvivanco.com/en/blog/deploy-wordpress-github-actions-step-by-step) (also [in Spanish](https://ilanvivanco.com/blog/deploy-wordpress-github-actions-paso-a-paso)).
+
 Contents:
 
 - [Quick start](#quick-start)
@@ -49,6 +51,8 @@ Check that it works before going on: `ssh -i deploy_key USER@HOST` should log yo
 ### 3. Save the private key in GitHub
 
 In your repository, go to **Settings > Secrets and variables > Actions > New repository secret**. Name it `SSH_PRIVATE_KEY` and paste the whole contents of `deploy_key`, including the `-----BEGIN` and `-----END` lines. Then delete `deploy_key` from your computer, or keep it somewhere safe.
+
+If several repositories deploy with the same key, save it once as an organization secret instead: in the organization, **Settings > Secrets and variables > Actions > New organization secret**, and choose which repositories can use it under **Repository access**. On GitHub Free, [organization secrets don't reach private repositories](https://docs.github.com/en/actions/how-tos/write-workflows/choose-what-workflows-do/use-secrets), and a repository secret with the same name [takes precedence](https://docs.github.com/en/actions/reference/security/secrets).
 
 ### 4. Add the workflow
 
@@ -149,7 +153,7 @@ If your host uses a port other than 22, add `SSH_PORT`.
 
 Push to `main`, or run the workflow by hand from the **Actions** tab. With `DRY_RUN: TRUE` the log lists the files that would be uploaded, and nothing changes on the server. When the list looks right, remove the `DRY_RUN` line and push again.
 
-`@v2` always gets the latest 2.x release, with fixes and no breaking changes. To stay on an exact release, use the full version, e.g. `@v2.0.0`. Coming from v1? See [Upgrading from v1](#upgrading-from-v1).
+`@v2` always gets the latest 2.x release, with fixes and no breaking changes. To stay on an exact release, use the full version, e.g. `@v2.0.0`. For the strictest setup, pin the full commit SHA of a release: it never changes, and Dependabot can update it with a pull request. Coming from v1? See [Upgrading from v1](#upgrading-from-v1).
 
 ## Recipes
 
@@ -291,6 +295,18 @@ Give the step an `id` and read its [outputs](#outputs):
       - run: echo "Uploaded ${{ steps.deploy.outputs.files_transferred }} files"
 ```
 
+### Check the site after deploying
+
+A last step can request the site and fail the workflow if it doesn't answer. WordPress returns a 500 on a fatal error, and `--fail` turns that into a failed step:
+
+```yml
+      - name: Check that the site responds
+        if: github.ref_name == 'main'
+        run: curl --fail --silent --show-error --location --max-time 30 --output /dev/null https://example.com
+```
+
+Keep it for production: on development and staging, whoever pushed checks the site.
+
 ## Before you go live
 
 - **Always try a dry run first.** `DRY_RUN: TRUE` shows exactly what would be uploaded and deleted, without touching the server.
@@ -298,13 +314,15 @@ Give the step an `id` and read its [outputs](#outputs):
 - **`--delete-excluded` also deletes what you skip.** Files on the server that match `.deployignore` or the hidden files rule, like an old `node_modules`, are kept with `--delete` and deleted with `--delete-excluded`. The [safety rules](#built-in-safety-rules) still keep `wp-config.php`, `.htaccess` and uploads.
 - **Deploy to production only from the branch you release from**, like `main`. Don't deploy to production from `feature/**` branches.
 - **Only put values you control in `FLAGS`, `SCRIPT` and `CACHE_COMMAND`.** They run as written on the server, so never build them from branch names, pull request titles or other text someone else can change.
-- **Pin the server's host key** with `SSH_KNOWN_HOSTS`. See [Host keys](#host-keys).
+- **Pinning the server's host key** with `SSH_KNOWN_HOSTS` is recommended, though not required. See [Host keys](#host-keys).
 
 ## Built-in safety rules
 
 These apply on every deploy and can't be turned off with `FLAGS` or `.deployignore`.
 
 **Never uploaded:** `.git` and `.github` (folders or files), `.gitignore`, `.gitattributes`, `.deployignore`, `.env`, `.env.*` and `.DS_Store`, in any folder. They hold your repository history, CI settings and secrets, and a public site would serve them.
+
+If your code reads a `.env` on the server, for example with `parse_ini_file( __DIR__ . '/.env' )`, the one in your repository never gets there: a new server won't have it, and changes to it are never uploaded. With `--delete-excluded`, the one already on the server is deleted too. Read that configuration from constants in `wp-config.php` or from a file that doesn't start with a dot. If the `.env` is placed on the server by hand, add its path to `PROTECT`, e.g. `wp-content/themes/my-theme/.env`, so no deploy deletes it.
 
 **Never deleted on the server**, even with `--delete` or `--delete-excluded`. Paths are from the WordPress root:
 
@@ -398,12 +416,17 @@ From then on, the deploy fails with `Host key verification failed` if the server
 | Error in the log                                       | What to check                                                                                                                                          |
 | ------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `SSH_PRIVATE_KEY doesn't look like a private key`     | The secret holds the `.pub` file or only part of the key. Paste the whole `deploy_key` file, including the `-----BEGIN` and `-----END` lines. |
-| `Permission denied (publickey)`                        | The public key is not authorized for `SSH_USER` on the server, or the secret doesn't hold the matching private key. Test it with `ssh -i deploy_key USER@HOST`. |
+| `Permission denied (publickey)`                        | The public key is not authorized for `SSH_USER` on the server, or the secret doesn't hold the matching private key. Test it with `ssh -i deploy_key USER@HOST`. On cPanel, click "Authorize" after importing the key. On a VPS, `~/.ssh` must be `700` and `authorized_keys` `600`, or SSH ignores the key. |
 | `Could not connect to ...`                             | Check `SSH_HOST`, `SSH_PORT` and `SSH_USER` against your hosting panel; hosts can change them when they move a site. `Operation timed out` (after 60 seconds) means nothing answered on that host and port, or a firewall blocks GitHub's servers. Set `DEBUG: TRUE` for details. |
 | `Host key verification failed`                         | The server's key doesn't match `SSH_KNOWN_HOSTS`. See [Host keys](#host-keys).                                                                         |
 | `SSH_HOST is required` or `BASE_PATH is required`      | `SERVER_TYPE` is `custom` and that input is missing.                                                                                                   |
 | `CACHE_CLEAR is enabled but there is no cache command` | With `custom`, `CACHE_CLEAR: TRUE` needs `CACHE_COMMAND`.                                                                                              |
+| `rsync: command not found`                             | rsync is missing on the server; the action needs it on both ends. Common on a new VPS: `sudo apt install rsync`. On shared hosting, ask your host. |
+| `error in rsync protocol data stream (code 12)`        | The connection was cut. The cause is a few lines above: `command not found`, `protocol version mismatch`, or the server failing to start a session. If there's nothing clearer, it's usually a temporary problem on the host: run the deploy again. |
+| `protocol version mismatch -- is your shell clean?`    | Something prints text when the SSH session starts, like an `echo` in the SSH user's `.bashrc`, and it breaks rsync's handshake. Only print in interactive shells: wrap it in `if [[ $- == *i* ]]`. |
 | `rsync: mkdir ... failed: No such file or directory`   | A parent folder of `REMOTE_PATH` doesn't exist on the server, and rsync only creates the last one. Check `BASE_PATH` and `REMOTE_PATH`.               |
+| `Permission denied (13)` or `error in file IO (code 11)` | The folder exists but belongs to another user, often the web server's, because WordPress created it. Give it to the SSH user, or ask your host. `No space left on device (28)` means the disk or the plan's quota is full. |
+| `client_loop: send disconnect: Broken pipe`            | The connection dropped mid-upload. Run the deploy again: rsync only sends what's missing. If it keeps happening, check that `.deployignore` isn't letting something heavy through, like `node_modules`. |
 | `Post-deploy script not found`                         | `SCRIPT` must be a path inside `SRC_PATH`, and the file must be uploaded. Check that `.deployignore` doesn't skip it.                                  |
 | `PHP linting failed`                                   | The lines above show the file and the error. If the code works on the server, check `PHP_VERSION`.                                                    |
 | `SERVER_ID was renamed to SSH_USER`                    | The workflow was written for v1. See [Upgrading from v1](#upgrading-from-v1).                                                                          |
